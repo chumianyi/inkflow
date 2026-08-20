@@ -174,3 +174,8 @@
 *.lz
 *.lzma
 *.iso
+
+# --- Inkflow project overrides ---
+/_legacy_web/
+/.monkeycode/
+!analysis_options.yaml
