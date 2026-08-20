@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_scope.dart';
+import '../ebook_reader.dart';
 import '../repository.dart';
+import '../settings.dart';
 import '../widgets/editor.dart';
 import '../widgets/note_list_view.dart';
 import '../widgets/sidebar.dart';
@@ -20,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   RepoState _state = const RepoState();
   String? _selectedNoteId;
+  bool _editing = false;
 
   NoteRepository get _repo => AppScope.of(context).repository;
 
@@ -31,11 +34,83 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openNote(String id) {
+    setState(() {
+      _selectedNoteId = id;
+      _editing = false;
+    });
+    if (!_isWide) {
+      final readingMode = AppScope.of(context).settings.readingMode;
+      final note = _repo.getNote(id);
+      if (readingMode == ReadingMode.ebook && note != null) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => EbookScreen(
+              noteId: note.id,
+              title: note.title,
+              content: note.content,
+              onEdit: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => EditorScreen(
+                      noteId: id,
+                      initialMode: EditorMode.edit,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      } else {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => EditorScreen(noteId: id),
+          ),
+        );
+      }
+    }
+  }
+
+  void _editNote(String id) {
     if (_isWide) {
-      setState(() => _selectedNoteId = id);
+      setState(() {
+        _selectedNoteId = id;
+        _editing = true;
+      });
     } else {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => EditorScreen(noteId: id)),
+        MaterialPageRoute(
+          builder: (_) => EditorScreen(noteId: id, initialMode: EditorMode.edit),
+        ),
+      );
+    }
+  }
+
+  void _openEbook(String id) {
+    final note = _repo.getNote(id);
+    if (note == null) return;
+    if (_isWide) {
+      setState(() {
+        _selectedNoteId = id;
+        _editing = false;
+      });
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EbookScreen(
+            noteId: note.id,
+            title: note.title,
+            content: note.content,
+            onEdit: () {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      EditorScreen(noteId: id, initialMode: EditorMode.edit),
+                ),
+              );
+            },
+          ),
+        ),
       );
     }
   }
@@ -48,6 +123,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openCommandPalette() {
     showCommandPalette(context, onOpenNote: _openNote);
+  }
+
+  Widget _buildEditorPane(String? noteId) {
+    if (noteId == null) return const _EmptyEditor();
+    final note = _repo.getNote(noteId);
+    if (note == null) return const _EmptyEditor();
+    if (_editing) {
+      return Editor(noteId: noteId, initialMode: EditorMode.edit);
+    }
+    final readingMode = AppScope.of(context).settings.readingMode;
+    if (readingMode == ReadingMode.ebook) {
+      return EbookReader(
+        noteId: note.id,
+        title: note.title,
+        content: note.content,
+        bookmarks: AppScope.of(context).bookmarks,
+        onEdit: () => setState(() => _editing = true),
+      );
+    }
+    return Editor(noteId: noteId, initialMode: EditorMode.preview);
   }
 
   @override
@@ -72,6 +167,8 @@ class _HomeScreenState extends State<HomeScreen> {
       state: _state,
       selectedNoteId: effectiveSelected,
       onSelectNote: _openNote,
+      onEditNote: _editNote,
+      onOpenEbook: _openEbook,
       onStateChanged: (s) => setState(() => _state = s),
       onNewNote: _newNote,
     );
@@ -97,9 +194,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     SizedBox(width: 344, child: noteList),
                     const VerticalDivider(width: 1),
                     Expanded(
-                      child: effectiveSelected != null
-                          ? Editor(noteId: effectiveSelected)
-                          : const _EmptyEditor(),
+                      child: _buildEditorPane(effectiveSelected),
                     ),
                   ],
                 ),

@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:image_picker/image_picker.dart';
+
 import '../app_scope.dart';
+import '../ebook_reader.dart';
+import '../export_service.dart';
 import '../markdown_actions.dart';
+import '../markdown_view.dart';
 import '../models.dart';
 import '../repository.dart';
 import '../utils.dart';
@@ -13,7 +20,12 @@ enum EditorMode { edit, preview, split }
 
 class Editor extends StatefulWidget {
   final String noteId;
-  const Editor({super.key, required this.noteId});
+  final EditorMode initialMode;
+  const Editor({
+    super.key,
+    required this.noteId,
+    this.initialMode = EditorMode.preview,
+  });
 
   @override
   State<Editor> createState() => _EditorState();
@@ -24,7 +36,7 @@ class _EditorState extends State<Editor> {
   late final TextEditingController _contentCtrl;
   late NoteRepository _repo;
   Timer? _debounce;
-  EditorMode _mode = EditorMode.edit;
+  late EditorMode _mode;
   bool _saving = false;
   bool _initializing = false;
   bool _initialized = false;
@@ -32,6 +44,7 @@ class _EditorState extends State<Editor> {
   @override
   void initState() {
     super.initState();
+    _mode = widget.initialMode;
     _titleCtrl = TextEditingController();
     _contentCtrl = TextEditingController();
     _titleCtrl.addListener(_onChanged);
@@ -52,7 +65,7 @@ class _EditorState extends State<Editor> {
   void didUpdateWidget(covariant Editor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.noteId != widget.noteId) {
-      _mode = EditorMode.edit;
+      _mode = widget.initialMode;
       _load();
     }
   }
@@ -190,6 +203,12 @@ class _EditorState extends State<Editor> {
       (MdAction.table, Icons.table_chart, '表格'),
     ];
     return [
+      IconButton(
+        icon: const Icon(Icons.image_outlined, size: 20),
+        tooltip: '插入图片',
+        onPressed: _insertImage,
+      ),
+      const SizedBox(width: 2),
       for (final b in buttons)
         IconButton(
           icon: Icon(b.$2, size: 20, color: scheme.onSurfaceVariant),
@@ -197,6 +216,39 @@ class _EditorState extends State<Editor> {
           onPressed: () => applyMarkdown(_contentCtrl, b.$1),
         ),
     ];
+  }
+
+  Future<void> _insertImage() async {
+    final picker = ImagePicker();
+    try {
+      final XFile? image = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1440,
+        maxHeight: 1440,
+        imageQuality: 82,
+      );
+      if (image == null) return;
+      final bytes = await image.readAsBytes();
+      final mime = image.mimeType ?? 'image/jpeg';
+      final base64 = base64Encode(bytes);
+      final markdown = '![图片](data:$mime;base64,$base64)';
+      final text = _contentCtrl.text;
+      final sel = _contentCtrl.selection;
+      final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+      final end = sel.isValid && sel.end >= 0 ? sel.end : start;
+      final newText = text.replaceRange(start, end, '\n$markdown\n');
+      _contentCtrl.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: start + markdown.length + 2),
+      );
+      setState(() => _mode = EditorMode.edit);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('无法选择图片')),
+        );
+      }
+    }
   }
 
   Widget _buildBody(BuildContext context, ColorScheme scheme) {
@@ -240,6 +292,7 @@ class _EditorState extends State<Editor> {
       child: MarkdownBody(
         data: _contentCtrl.text,
         selectable: true,
+        sizedImageBuilder: markdownImageBuilder,
         checkboxBuilder: (checked) {
           final idx = checkboxIndex++;
           return Checkbox(
@@ -464,6 +517,12 @@ class _EditorState extends State<Editor> {
         switch (value) {
           case 'history':
             showVersionSheet(context, widget.noteId);
+          case 'share_txt':
+            await ExportService.shareNote(note, format: 'txt');
+          case 'share_pdf':
+            await ExportService.shareNote(note, format: 'pdf');
+          case 'ebook':
+            _openEbook(context, note);
           case 'export':
             final md = _buildNoteMarkdown(note);
             await Clipboard.setData(ClipboardData(text: md));
@@ -510,6 +569,33 @@ class _EditorState extends State<Editor> {
           child: ListTile(
             leading: Icon(Icons.history),
             title: Text('版本历史'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'ebook',
+          child: ListTile(
+            leading: Icon(Icons.menu_book_outlined),
+            title: Text('电子书阅读'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'share_txt',
+          child: ListTile(
+            leading: Icon(Icons.article_outlined),
+            title: Text('分享为 TXT'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'share_pdf',
+          child: ListTile(
+            leading: Icon(Icons.picture_as_pdf_outlined),
+            title: Text('分享为 PDF'),
             contentPadding: EdgeInsets.zero,
             dense: true,
           ),
@@ -565,6 +651,22 @@ class _EditorState extends State<Editor> {
         ),
       ],
       icon: const Icon(Icons.more_vert),
+    );
+  }
+
+  void _openEbook(BuildContext context, Note note) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EbookScreen(
+          noteId: note.id,
+          title: note.title,
+          content: note.content,
+          onEdit: () {
+            Navigator.of(context).pop();
+            setState(() => _mode = EditorMode.edit);
+          },
+        ),
+      ),
     );
   }
 

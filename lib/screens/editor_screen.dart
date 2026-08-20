@@ -4,7 +4,12 @@ import '../widgets/editor.dart';
 
 class EditorScreen extends StatefulWidget {
   final String noteId;
-  const EditorScreen({super.key, required this.noteId});
+  final EditorMode initialMode;
+  const EditorScreen({
+    super.key,
+    required this.noteId,
+    this.initialMode = EditorMode.preview,
+  });
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -26,7 +31,7 @@ class _EditorScreenState extends State<EditorScreen> {
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: Editor(noteId: widget.noteId),
+      body: Editor(noteId: widget.noteId, initialMode: widget.initialMode),
     );
   }
 }

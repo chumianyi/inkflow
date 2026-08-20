@@ -1,7 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_scope.dart';
+import '../import_service.dart';
 import '../repository.dart';
+import '../settings.dart';
 import '../theme.dart';
 
 Future<void> showSettingsSheet(BuildContext context) {
@@ -97,6 +100,41 @@ Future<void> showSettingsSheet(BuildContext context) {
                       ),
                     ),
                     const SizedBox(height: 24),
+                    _sectionLabel(context, '阅读'),
+                    Text(
+                      '默认阅读模式',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<ReadingMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: ReadingMode.preview,
+                          icon: Icon(Icons.article_outlined),
+                          label: Text('预览'),
+                        ),
+                        ButtonSegment(
+                          value: ReadingMode.ebook,
+                          icon: Icon(Icons.menu_book_outlined),
+                          label: Text('电子书'),
+                        ),
+                      ],
+                      selected: {settings.readingMode},
+                      onSelectionChanged: (s) =>
+                          settings.setReadingMode(s.first),
+                      showSelectedIcon: false,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '电子书模式支持翻页阅读与添加书签',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: scheme.outline),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
                     _sectionLabel(context, '数据'),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -132,6 +170,13 @@ Future<void> showSettingsSheet(BuildContext context) {
                       title: const Text('导入数据'),
                       subtitle: const Text('支持 JSON 或 Markdown'),
                       onTap: () => _importData(context, repo),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.upload_file_outlined),
+                      title: const Text('导入文件'),
+                      subtitle: const Text('支持 TXT / EPUB / PDF'),
+                      onTap: () => _importFile(context, repo),
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -264,6 +309,25 @@ Future<void> _importData(BuildContext context, NoteRepository repo) async {
   } catch (e) {
     if (context.mounted) {
       _toast(context, '导入失败：${e.toString()}');
+    }
+  }
+}
+
+Future<void> _importFile(BuildContext context, NoteRepository repo) async {
+  try {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['txt', 'md', 'markdown', 'epub', 'pdf'],
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final count = await ImportService.importFile(repo, file.name, bytes);
+    if (context.mounted) {
+      _toast(context, '成功导入 $count 篇笔记');
+    }
+  } catch (e) {
+    if (context.mounted) {
+      _toast(context, '导入失败：$e');
     }
   }
 }

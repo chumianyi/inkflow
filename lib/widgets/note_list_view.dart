@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../app_scope.dart';
+import '../export_service.dart';
 import '../models.dart';
 import '../repository.dart';
 import '../utils.dart';
@@ -9,6 +10,8 @@ class NoteListView extends StatefulWidget {
   final RepoState state;
   final String? selectedNoteId;
   final ValueChanged<String> onSelectNote;
+  final ValueChanged<String> onEditNote;
+  final ValueChanged<String> onOpenEbook;
   final ValueChanged<RepoState> onStateChanged;
   final VoidCallback onNewNote;
 
@@ -17,6 +20,8 @@ class NoteListView extends StatefulWidget {
     required this.state,
     required this.selectedNoteId,
     required this.onSelectNote,
+    required this.onEditNote,
+    required this.onOpenEbook,
     required this.onStateChanged,
     required this.onNewNote,
   });
@@ -133,6 +138,8 @@ class _NoteListViewState extends State<NoteListView> {
                     note: note,
                     selected: note.id == widget.selectedNoteId,
                     onTap: () => widget.onSelectNote(note.id),
+                    onEdit: () => widget.onEditNote(note.id),
+                    onOpenEbook: () => widget.onOpenEbook(note.id),
                     onChanged: () => setState(() {}),
                   );
                 },
@@ -199,12 +206,16 @@ class _NoteCard extends StatelessWidget {
   final Note note;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onOpenEbook;
   final VoidCallback onChanged;
 
   const _NoteCard({
     required this.note,
     required this.selected,
     required this.onTap,
+    required this.onEdit,
+    required this.onOpenEbook,
     required this.onChanged,
   });
 
@@ -228,6 +239,7 @@ class _NoteCard extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
+        onLongPress: () => _showActions(context),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
           child: Column(
@@ -339,7 +351,7 @@ class _NoteCard extends StatelessWidget {
       tooltip: '笔记操作',
       icon: const Icon(Icons.more_vert, size: 16),
       padding: EdgeInsets.zero,
-      onSelected: (value) {
+      onSelected: (value) async {
         switch (value) {
           case 'pin':
             repo.updateNote(note.id, pinned: !note.pinned);
@@ -350,7 +362,8 @@ class _NoteCard extends StatelessWidget {
           case 'restore':
             repo.restoreNote(note.id);
           case 'delete':
-            repo.deleteNote(note.id);
+            final ok = await _confirmDelete(context);
+            if (ok) repo.deleteNote(note.id);
         }
         onChanged();
       },
@@ -373,6 +386,140 @@ class _NoteCard extends StatelessWidget {
               style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
         ),
       ],
+    );
+  }
+
+  Future<bool> _confirmDelete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('删除笔记？'),
+        content: const Text('此操作不可撤销，笔记及其历史版本将被永久删除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  void _showActions(BuildContext context) {
+    final repo = AppScope.of(context).repository;
+    final scheme = Theme.of(context).colorScheme;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(
+                  note.title.isEmpty ? '无标题' : note.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(formatRelative(note.updatedAt)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onEdit();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.menu_book_outlined),
+                title: const Text('电子书阅读'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onOpenEbook();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.article_outlined),
+                title: const Text('分享为 TXT'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  ExportService.shareNote(note, format: 'txt');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.picture_as_pdf_outlined),
+                title: const Text('分享为 PDF'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  ExportService.shareNote(note, format: 'pdf');
+                },
+              ),
+              ListTile(
+                leading: Icon(note.pinned
+                    ? Icons.push_pin
+                    : Icons.push_pin_outlined),
+                title: Text(note.pinned ? '取消固定' : '固定'),
+                onTap: () {
+                  repo.updateNote(note.id, pinned: !note.pinned);
+                  Navigator.pop(ctx);
+                  onChanged();
+                },
+              ),
+              ListTile(
+                leading:
+                    Icon(note.favorite ? Icons.star : Icons.star_border),
+                title: Text(note.favorite ? '取消收藏' : '收藏'),
+                onTap: () {
+                  repo.updateNote(note.id, favorite: !note.favorite);
+                  Navigator.pop(ctx);
+                  onChanged();
+                },
+              ),
+              if (note.trashed)
+                ListTile(
+                  leading: const Icon(Icons.restore_from_trash),
+                  title: const Text('从回收站恢复'),
+                  onTap: () {
+                    repo.restoreNote(note.id);
+                    Navigator.pop(ctx);
+                    onChanged();
+                  },
+                )
+              else
+                ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text('移到回收站'),
+                  onTap: () {
+                    repo.trashNote(note.id);
+                    Navigator.pop(ctx);
+                    onChanged();
+                  },
+                ),
+              ListTile(
+                leading: Icon(Icons.delete_forever, color: scheme.error),
+                title: Text('永久删除',
+                    style: TextStyle(color: scheme.error)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final ok = await _confirmDelete(context);
+                  if (ok) {
+                    repo.deleteNote(note.id);
+                    onChanged();
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

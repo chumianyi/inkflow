@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'app_scope.dart';
+import 'bookmarks.dart';
 import 'repository.dart';
 import 'settings.dart';
 import 'theme.dart';
@@ -12,17 +13,25 @@ Future<void> main() async {
   await repository.load();
   final settings = SettingsController();
   await settings.load();
-  runApp(InkflowApp(repository: repository, settings: settings));
+  final bookmarks = BookmarkStore();
+  await bookmarks.load();
+  runApp(InkflowApp(
+    repository: repository,
+    settings: settings,
+    bookmarks: bookmarks,
+  ));
 }
 
 class InkflowApp extends StatefulWidget {
   final NoteRepository repository;
   final SettingsController settings;
+  final BookmarkStore bookmarks;
 
   const InkflowApp({
     super.key,
     required this.repository,
     required this.settings,
+    required this.bookmarks,
   });
 
   @override
@@ -59,6 +68,7 @@ class _InkflowAppState extends State<InkflowApp> {
         return AppScope(
           repository: widget.repository,
           settings: widget.settings,
+          bookmarks: widget.bookmarks,
           child: MaterialApp(
             title: 'Inkflow',
             debugShowCheckedModeBanner: false,
